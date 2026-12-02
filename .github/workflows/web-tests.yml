@@ -1,0 +1,43 @@
+name: Pruebas de la versión web
+
+on:
+  push:
+    branches: [main]
+    paths: ["AGAsesorWeb/**", ".github/workflows/web-tests.yml"]
+  pull_request:
+    paths: ["AGAsesorWeb/**", ".github/workflows/web-tests.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: AGAsesorWeb
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: agweb
+          POSTGRES_PASSWORD: agweb
+          POSTGRES_DB: agweb_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U agweb" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Instalar dependencias
+        run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Pruebas (SQLite)
+        run: python -m pytest -q
+      - name: Pruebas (PostgreSQL)
+        env:
+          AGW_TEST_DATABASE_URL: postgresql+psycopg://agweb:agweb@localhost/agweb_test
+        run: python -m pytest -q

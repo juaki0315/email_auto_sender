@@ -1,0 +1,14 @@
+# Entorno
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Datos y secretos: NUNCA subir datos de clientes ni claves
+instance/
+*.db
+*.db-wal
+*.db-shm
+*.log
+.env
+copias/

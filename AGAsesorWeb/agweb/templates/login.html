@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>Acceso · AG Asesores</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo-ag.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body class="login-body" data-simulation="{{ 'true' if simulation else 'false' }}">
+  {% if simulation %}<div class="sim-banner" role="alert">MODO SIMULADO — no se envía ningún correo real.</div>{% endif %}
+  <main class="login-shell">
+    <div class="login-brand">
+      <img class="logo" src="{{ url_for('static', filename='logo-ag.png') }}" alt="AG Asesores" width="254" height="173">
+      <div class="brand-text">
+        <strong>AG ASESORES</strong>
+        <span>Envío de correos a clientes</span>
+      </div>
+    </div>
+
+    <div class="card login-card">
+      <!-- Paso 1: correo y contraseña -->
+      <form id="step-login" novalidate>
+        <p class="eyebrow">Acceso</p>
+        <h1>Bienvenido.</h1>
+        <label>Correo electrónico
+          <input type="email" id="lg-email" autocomplete="username" required autofocus>
+        </label>
+        <label>Contraseña
+          <input type="password" id="lg-password" autocomplete="current-password" required>
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+      </form>
+
+      <!-- Paso 2: cambiar la contraseña provisional -->
+      <form id="step-change_password" hidden novalidate>
+        <p class="eyebrow">Primer acceso</p>
+        <h1>Elija su <em>contraseña</em>.</h1>
+        <p class="muted">Sustituya la contraseña provisional por una propia: al menos 10 caracteres,
+          que no contenga su nombre de usuario.</p>
+        <label>Nueva contraseña <input type="password" id="cp-new" autocomplete="new-password" minlength="10"></label>
+        <label>Repita la nueva contraseña <input type="password" id="cp-new2" autocomplete="new-password"></label>
+        <button type="submit" class="btn btn-primary btn-block">Guardar y continuar</button>
+      </form>
+
+      <!-- Paso 3: activar la verificación en dos pasos -->
+      <form id="step-setup_totp" hidden novalidate>
+        <p class="eyebrow">Seguridad</p>
+        <h1>Verificación en <em>dos pasos</em>.</h1>
+        <ol class="steps-list">
+          <li>Instale en su móvil una app de códigos: <strong>Google Authenticator</strong> o
+            <strong>Microsoft Authenticator</strong> (gratuitas).</li>
+          <li>En la app, pulse «+» y escanee este código:</li>
+        </ol>
+        <img class="qr" id="ts-qr" alt="Código QR para la app de verificación" width="220" height="220">
+        <details class="secret-details"><summary>No puedo escanear el código</summary>
+          <p class="muted small">Escriba esta clave en la app: <code id="ts-secret"></code></p></details>
+        <label>Escriba el código de 6 cifras que muestra la app
+          <input type="text" id="ts-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Activar y entrar</button>
+      </form>
+
+      <!-- Paso 4: código de la app -->
+      <form id="step-totp" hidden novalidate>
+        <p class="eyebrow">Verificación</p>
+        <h1>Código de <em>seguridad</em>.</h1>
+        <p class="muted">Abra la app de verificación del móvil y escriba el código de 6 cifras de AG Asesores.</p>
+        <label>Código
+          <input type="text" id="tt-code" inputmode="numeric" autocomplete="one-time-code" maxlength="7">
+        </label>
+        <button type="submit" class="btn btn-primary btn-block">Entrar</button>
+      </form>
+
+      <p class="error-text" id="lg-error" role="alert" hidden></p>
+    </div>
+    <p class="muted small login-help">¿Ha olvidado la contraseña o ha cambiado de móvil? Pida al administrador
+      del despacho que restablezca su acceso.</p>
+  </main>
+  <footer class="app-foot">{{ app_name }} · v{{ version }}</footer>
+  <script src="{{ url_for('static', filename='login.js') }}"></script>
+</body>
+</html>

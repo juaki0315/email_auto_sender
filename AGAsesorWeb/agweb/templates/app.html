@@ -1,0 +1,458 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="csrf-token" content="{{ csrf_token }}">
+  <title>AG Asesores · Correos</title>
+  <link rel="icon" type="image/png" href="{{ url_for('static', filename='logo-ag.png') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+</head>
+<body data-simulation="{{ 'true' if simulation else 'false' }}" data-user="{{ user.id }}" data-admin="{{ 'true' if user.is_admin else 'false' }}">
+  {% if simulation %}
+  <div class="sim-banner" role="alert">
+    MODO SIMULADO — no se envía ningún correo real.
+  </div>
+  {% endif %}
+
+  <header class="topbar">
+    <div class="brand">
+      <img class="logo" src="{{ url_for('static', filename='logo-ag.png') }}" alt="AG Asesores" width="254" height="173">
+      <div class="brand-text">
+        <strong>AG ASESORES</strong>
+        <span>Envío de correos a clientes</span>
+      </div>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button type="button" role="tab" class="tab active" data-tab="batch" aria-selected="true">Enviar</button>
+      <button type="button" role="tab" class="tab" data-tab="templates" aria-selected="false">Plantillas</button>
+      <button type="button" role="tab" class="tab" data-tab="history" aria-selected="false">
+        Historial <span class="badge warn" id="uncertain-badge" hidden></span>
+      </button>
+      <button type="button" role="tab" class="tab" data-tab="account" aria-selected="false">Mi cuenta</button>
+      {% if user.is_admin %}<button type="button" role="tab" class="tab" data-tab="admin" aria-selected="false">Administración</button>{% endif %}
+    </nav>
+
+    <div class="topbar-status">
+      <div class="outlook-status" id="outlook-status" data-state="checking">
+        <span class="dot" aria-hidden="true"></span>
+        <span id="outlook-status-text">Comprobando el buzón…</span>
+      </div>
+      <div class="user-box">
+        <span class="user-name">{{ user.name }}</span>
+        <span class="user-email" id="header-sender">{{ user.email }}</span>
+      </div>
+      <button type="button" class="btn btn-small" id="btn-logout">Salir</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ================= ENVIAR ================= -->
+    <section id="tab-batch" class="tab-panel">
+      <header class="page-head">
+        <p class="eyebrow">Envío de correos</p>
+        <h1>Enviar <em>correos</em>.</h1>
+        <p>Elija la plantilla, marque los clientes y revise el envío antes de confirmarlo.</p>
+      </header>
+      <div class="send-main">
+      <div class="card period-card">
+        <h2><span class="step">1</span>Correo a enviar</h2>
+        <div class="period-fields">
+          <label>Plantilla
+            <select id="tpl-select"><option>Cargando…</option></select>
+          </label>
+          <label>Mes
+            <select id="month">
+              {% for m in months %}
+              <option value="{{ loop.index }}" {% if loop.index == month %}selected{% endif %}>{{ m|capitalize }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          <label>Año
+            <input id="year" type="number" min="2000" max="2100" step="1" value="{{ year }}">
+          </label>
+          <button type="button" class="btn-link" id="btn-goto-templates">Crear o editar plantillas</button>
+        </div>
+        <p class="period-preview">Asunto: <strong id="subject-preview"></strong></p>
+        <p class="muted small">El periodo rellena el campo {periodo} y sirve para avisar si ya se envió
+          esta plantilla al mismo cliente en ese periodo.</p>
+      </div>
+
+      <div class="card clients-card">
+        <div class="card-head">
+          <h2><span class="step">2</span>Destinatarios <span class="muted small" id="clients-count"></span></h2>
+          <div class="actions">
+            <input type="search" id="client-search" placeholder="Buscar cliente…" aria-label="Buscar cliente">
+            <button type="button" class="btn" id="btn-add">+ Añadir cliente</button>
+          </div>
+        </div>
+
+        <form class="client-form" id="client-form" hidden novalidate>
+          <h3 id="client-form-title">Nuevo cliente</h3>
+          <div class="client-form-fields">
+            <label>Nombre del cliente
+              <input type="text" id="cf-name" maxlength="200" autocomplete="off">
+            </label>
+            <label>Correo electrónico
+              <input type="email" id="cf-email" maxlength="254" autocomplete="off">
+            </label>
+            <button type="submit" class="btn btn-primary" id="cf-save">Guardar cliente</button>
+            <button type="button" class="btn" id="cf-cancel">Cancelar</button>
+          </div>
+          <p class="error-text" id="cf-error" hidden></p>
+          <p class="muted small">Se guardan solo el nombre y el correo. Los demás datos (importe, etc.)
+            se escriben en cada envío.</p>
+        </form>
+
+        <div class="table-wrap">
+          <table class="clients" id="clients-table">
+            <thead><tr id="clients-head"></tr></thead>
+            <tbody id="clients-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="empty-msg" hidden>Todavía no hay clientes guardados. Pulse «Añadir cliente».</p>
+        <p class="empty" id="no-match-msg" hidden>Ningún cliente coincide con la búsqueda.</p>
+      </div>
+
+      </div>
+
+      <div class="send-side">
+      <div class="card summary" id="summary">
+        <span class="step step-light">3</span>
+        <div class="stat"><span class="label">Seleccionados</span><span class="value" id="sum-rows">0</span></div>
+        <div class="stat"><span class="label">Con datos pendientes</span><span class="value" id="sum-errors">0</span></div>
+        <div class="stat"><span class="label">Periodo</span><span class="value" id="sum-period">—</span></div>
+        <div class="stat total" id="sum-total-box"><span class="label">Importe total</span><span class="value" id="sum-total">0,00 €</span></div>
+        <button type="button" class="btn btn-primary" id="btn-review" disabled>Revisar y enviar…</button>
+      </div>
+      <p class="hint" id="review-hint"></p>
+      </div>
+    </section>
+
+    <!-- ================= PLANTILLAS ================= -->
+    <section id="tab-templates" class="tab-panel" hidden>
+      <header class="page-head">
+        <p class="eyebrow">Textos reutilizables</p>
+        <h1>Plantillas de <em>correo</em>.</h1>
+        <p>Textos reutilizables con campos que se rellenan en cada envío.</p>
+      </header>
+      <div class="card" id="tpl-list-card">
+        <div class="card-head">
+          <h2>Plantillas de correo</h2>
+          <div class="actions">
+            <button type="button" class="btn btn-primary" id="btn-tpl-new">+ Crear plantilla</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="history">
+            <thead><tr><th>Nombre</th><th>Asunto</th><th>Campos a rellenar al enviar</th><th class="col-actions"></th></tr></thead>
+            <tbody id="tpl-list"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="tpl-empty" hidden>No hay plantillas. Pulse «Crear plantilla».</p>
+      </div>
+
+      <div class="card" id="tpl-editor" hidden>
+        <h2 id="tpl-editor-title">Nueva plantilla</h2>
+        <div class="tpl-grid">
+          <div class="tpl-form">
+            <label>Nombre de la plantilla
+              <input type="text" id="te-name" maxlength="100" autocomplete="off" placeholder="p. ej. Recordatorio de documentación">
+            </label>
+            <label>Asunto
+              <input type="text" id="te-subject" maxlength="255" autocomplete="off">
+            </label>
+            <label>Cuerpo del correo
+              <textarea id="te-body" rows="14" maxlength="20000"></textarea>
+            </label>
+            <div class="note">
+              <strong>Campos:</strong> escriba un nombre entre llaves y se sustituirá en cada correo.
+              <ul>
+                <li><code>{nombre}</code> y <code>{periodo}</code> se rellenan solos.</li>
+                <li><code>{importe}</code> se escribe al enviar, se comprueba que sea un importe válido y se suma en el total.</li>
+                <li>Cualquier otro, como <code>{fecha_limite}</code>, añade una columna que se rellena al enviar.</li>
+              </ul>
+              <div class="insert-row">
+                <span>Insertar:</span>
+                <button type="button" class="chip" data-insert="nombre">{nombre}</button>
+                <button type="button" class="chip" data-insert="periodo">{periodo}</button>
+                <button type="button" class="chip" data-insert="importe">{importe}</button>
+                <input type="text" id="te-new-field" maxlength="40" placeholder="otro_campo" aria-label="Nombre de un campo nuevo">
+                <button type="button" class="btn btn-small" id="te-insert-field">Insertar campo</button>
+              </div>
+            </div>
+          </div>
+          <div class="tpl-side">
+            <h3>Campos que se pedirán al enviar</h3>
+            <div class="chips" id="te-fields"></div>
+            <h3>Vista previa</h3>
+            <div class="mail-preview">
+              <div class="mail-head"><span class="label">Asunto:</span> <span id="te-prev-subject"></span></div>
+              <pre id="te-prev-body"></pre>
+            </div>
+            <p class="muted small">Ejemplo con «Ana López», el periodo seleccionado y valores de muestra.</p>
+          </div>
+        </div>
+        <p class="error-text" id="te-error" hidden></p>
+        <div class="dialog-actions">
+          <button type="button" class="btn" id="te-cancel">Cancelar</button>
+          <button type="button" class="btn btn-primary" id="te-save">Guardar plantilla</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= HISTORIAL ================= -->
+    <section id="tab-history" class="tab-panel" hidden>
+      <header class="page-head">
+        <p class="eyebrow">Registro</p>
+        <h1>Historial de <em>envíos</em>.</h1>
+        <p>Todos sus envíos, con el estado de cada correo.</p>
+      </header>
+      <div class="card">
+        <div class="card-head">
+          <h2>Envíos registrados</h2>
+          <div class="actions filters">
+            <label>Mes
+              <select id="h-month">
+                <option value="">Todos</option>
+                {% for m in months %}<option value="{{ loop.index }}">{{ m|capitalize }}</option>{% endfor %}
+              </select>
+            </label>
+            <label>Año <input id="h-year" type="number" min="2000" max="2100" value="{{ year }}"></label>
+            <label>Estado
+              <select id="h-status">
+                <option value="">Todos</option>
+                <option value="uncertain">No confirmado</option>
+                <option value="error">Error</option>
+                <option value="accepted">Enviado</option>
+              </select>
+            </label>
+            <button type="button" class="btn" id="btn-h-refresh">Actualizar</button>
+          </div>
+        </div>
+        <p class="note">
+          «Enviado» significa que el servidor de correo aceptó el mensaje; no garantiza que haya llegado
+          al destinatario. Los resultados «No confirmado» deben revisarse en su carpeta «Enviados» antes de
+          volver a enviar.
+        </p>
+        <div class="table-wrap">
+          <table class="history">
+            <thead>
+              <tr>
+                <th>Fecha del intento</th><th>Plantilla</th><th>Periodo</th><th>Cliente</th><th>Correo</th>
+                <th class="col-amount">Importe</th><th>Estado</th><th>Detalle</th>
+              </tr>
+            </thead>
+            <tbody id="history-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="history-empty" hidden>No hay registros para este filtro.</p>
+      </div>
+    </section>
+
+    <!-- ================= MI CUENTA ================= -->
+    <section id="tab-account" class="tab-panel" hidden>
+      <header class="page-head">
+        <p class="eyebrow">Mi cuenta</p>
+        <h1>Su <em>buzón</em> y su acceso.</h1>
+        <p>Los correos salen desde su propia dirección de correo, {{ user.email }}.</p>
+      </header>
+      <div class="account-grid">
+        <div class="card settings-card">
+          <h2>Buzón de correo</h2>
+          <p class="muted">Para enviar, la aplicación necesita la contraseña de su buzón de correo
+            (la misma que usa en Outlook o en el webmail). Se guarda cifrada y nadie puede verla, tampoco
+            el administrador.</p>
+          <p class="settings-msg" id="mb-state" hidden></p>
+          <form class="settings-row" id="mb-form" novalidate>
+            <label>Contraseña del buzón {{ user.email }}
+              <input type="password" id="mb-password" autocomplete="off" maxlength="256">
+            </label>
+            <button type="submit" class="btn btn-primary" id="mb-save">Conectar buzón</button>
+          </form>
+          <p class="settings-msg" id="mb-msg" hidden></p>
+          <p class="note">Si cambia la contraseña de su correo, vuelva aquí y escriba la nueva. Hasta
+            entonces la aplicación no podrá enviar desde su buzón.</p>
+        </div>
+
+        <div class="card settings-card">
+          <h2>Contraseña de acceso</h2>
+          <p class="muted">La contraseña con la que entra en esta aplicación. Al cambiarla se cierran sus
+            sesiones abiertas en otros dispositivos.</p>
+          <form class="stack-form" id="pw-form" novalidate>
+            <label>Contraseña actual <input type="password" id="pw-current" autocomplete="current-password"></label>
+            <label>Nueva contraseña <input type="password" id="pw-new" autocomplete="new-password" minlength="10"></label>
+            <label>Repita la nueva contraseña <input type="password" id="pw-new2" autocomplete="new-password"></label>
+            <button type="submit" class="btn btn-primary" id="pw-save">Cambiar contraseña</button>
+          </form>
+          <p class="settings-msg" id="pw-msg" hidden></p>
+          <p class="note">Verificación en dos pasos: <strong>activada</strong>. Si pierde o cambia de móvil,
+            pida al administrador que la restablezca.</p>
+        </div>
+      </div>
+    </section>
+
+    {% if user.is_admin %}
+    <!-- ================= ADMINISTRACIÓN ================= -->
+    <section id="tab-admin" class="tab-panel" hidden>
+      <header class="page-head">
+        <p class="eyebrow">Administración</p>
+        <h1>Equipo y <em>supervisión</em>.</h1>
+        <p>Dé de alta a los trabajadores y consulte la actividad de todo el despacho.</p>
+      </header>
+
+      <nav class="subtabs" role="tablist">
+        <button type="button" class="subtab active" data-sub="users">Usuarios</button>
+        <button type="button" class="subtab" data-sub="sup-history">Envíos de todos</button>
+        <button type="button" class="subtab" data-sub="sup-clients">Clientes de todos</button>
+        <button type="button" class="subtab" data-sub="sup-templates">Plantillas de todos</button>
+        <button type="button" class="subtab" data-sub="audit">Actividad</button>
+      </nav>
+
+      <div class="card" id="sub-users">
+        <div class="card-head">
+          <h2>Usuarios</h2>
+          <div class="actions"><button type="button" class="btn btn-primary" id="btn-user-new">+ Nuevo usuario</button></div>
+        </div>
+        <form class="client-form" id="user-form" hidden novalidate>
+          <h3 id="user-form-title">Nuevo usuario</h3>
+          <div class="client-form-fields">
+            <label>Nombre <input type="text" id="uf-name" maxlength="200" autocomplete="off"></label>
+            <label>Correo (@{{ domain }}) <input type="email" id="uf-email" maxlength="254" autocomplete="off"></label>
+            <label>Rol
+              <select id="uf-role"><option value="worker">Trabajador</option><option value="admin">Administrador</option></select>
+            </label>
+            <button type="submit" class="btn btn-primary" id="uf-save">Guardar</button>
+            <button type="button" class="btn" id="uf-cancel">Cancelar</button>
+          </div>
+          <p class="error-text" id="uf-error" hidden></p>
+        </form>
+        <div class="alert ok-box" id="temp-pass-box" hidden>
+          <strong id="temp-pass-title">Contraseña provisional</strong>
+          <p>Désela a la persona por un medio seguro (en persona o por teléfono). Solo se muestra ahora;
+            al entrar tendrá que cambiarla y activar la verificación en dos pasos.</p>
+          <code class="temp-pass" id="temp-pass"></code>
+          <button type="button" class="btn btn-small" id="temp-pass-close">Hecho</button>
+        </div>
+        <div class="table-wrap">
+          <table class="history">
+            <thead><tr><th>Nombre</th><th>Correo</th><th>Rol</th><th>Estado</th><th>Buzón</th><th>Último acceso</th><th class="col-actions"></th></tr></thead>
+            <tbody id="users-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="sub-sup" hidden>
+        <div class="card-head">
+          <h2 id="sup-title">Envíos de todos</h2>
+          <div class="actions filters">
+            <label>Trabajador <select id="sup-user"><option value="">Todos</option></select></label>
+            <label class="sup-hist-only">Estado
+              <select id="sup-status">
+                <option value="">Todos</option>
+                <option value="uncertain">No confirmado</option>
+                <option value="error">Error</option>
+                <option value="accepted">Enviado</option>
+              </select>
+            </label>
+            <button type="button" class="btn" id="btn-sup-refresh">Actualizar</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table class="history">
+            <thead><tr id="sup-head"></tr></thead>
+            <tbody id="sup-body"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="sup-empty" hidden>No hay registros.</p>
+      </div>
+
+      <div class="card" id="sub-audit" hidden>
+        <div class="card-head"><h2>Actividad reciente</h2>
+          <div class="actions"><button type="button" class="btn" id="btn-audit-refresh">Actualizar</button></div></div>
+        <div class="table-wrap">
+          <table class="history">
+            <thead><tr><th>Fecha</th><th>Usuario</th><th>Acción</th><th>Dirección IP</th></tr></thead>
+            <tbody id="audit-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+  </main>
+
+  <footer class="app-foot">{{ app_name }} · v{{ version }}</footer>
+
+  <!-- ================= CONFIRMACIÓN ================= -->
+  <dialog id="confirm-dialog" aria-labelledby="confirm-title">
+    <div class="dialog-body" id="confirm-step">
+      <h2 id="confirm-title">Confirmar envío</h2>
+      <div class="confirm-summary">
+        <div><span class="label">Plantilla</span><strong id="c-template"></strong></div>
+        <div><span class="label">Periodo</span><strong id="c-period"></strong></div>
+        <div><span class="label">Destinatarios</span><strong id="c-count"></strong></div>
+        <div id="c-total-box"><span class="label">Importe total</span><strong id="c-total"></strong></div>
+        <div><span class="label">Remitente</span><strong id="c-sender"></strong></div>
+      </div>
+
+      <div class="alert danger" id="c-blocking" hidden>
+        <strong>No se puede enviar.</strong> Estos destinatarios tienen un envío en curso o sin confirmar
+        de esta plantilla para este periodo. Revíselos en el Historial o quítelos de la selección:
+        <ul id="c-blocking-list"></ul>
+      </div>
+      <div class="alert warn" id="c-resend" hidden>
+        <strong>Ya se envió esta plantilla en este periodo a:</strong>
+        <ul id="c-resend-list"></ul>
+        <label class="check"><input type="checkbox" id="c-resend-ack">
+          Quiero volver a enviarles el correo de forma intencionada.</label>
+      </div>
+
+      <details class="recipients-details">
+        <summary>Ver la lista de destinatarios</summary>
+        <div class="table-wrap small">
+          <table><thead><tr><th>Nombre</th><th>Correo</th><th class="col-amount" id="c-amount-head">Importe</th></tr></thead>
+            <tbody id="c-recipients"></tbody></table>
+        </div>
+      </details>
+
+      <div class="mail-preview">
+        <div class="mail-head">
+          <div><span class="label">Para:</span> <span id="c-sample-to"></span></div>
+          <div><span class="label">Asunto:</span> <span id="c-sample-subject"></span></div>
+        </div>
+        <pre id="c-sample-body"></pre>
+        <p class="muted small">Ejemplo con el primer cliente. Cada cliente recibe un correo individual con sus datos.</p>
+      </div>
+
+      <label class="check confirm-check"><input type="checkbox" id="c-ack">
+        He comprobado que los destinatarios, el periodo y los datos de cada correo son correctos.</label>
+      {% if simulation %}<p class="sim-inline">Modo simulado: no se enviará nada.</p>{% endif %}
+      <p class="error-text" id="c-error" hidden></p>
+
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="c-cancel">Cancelar</button>
+        <button type="button" class="btn btn-primary" id="c-send" disabled>Enviar</button>
+      </div>
+    </div>
+
+    <div class="dialog-body" id="progress-step" hidden>
+      <h2 id="p-title">Enviando…</h2>
+      <p class="muted" id="p-warning">Puede cerrar esta ventana: el envío continúa en el servidor y el resultado quedará en el Historial.</p>
+      <div class="progress"><div class="progress-bar" id="p-bar"></div></div>
+      <p id="p-text"></p>
+      <div class="p-counts" id="p-counts"></div>
+      <div class="table-wrap small">
+        <table><thead><tr><th>Cliente</th><th>Correo</th><th>Estado</th><th>Detalle</th></tr></thead>
+          <tbody id="p-body"></tbody></table>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" class="btn" id="p-history" hidden>Ver historial</button>
+        <button type="button" class="btn btn-primary" id="p-close" hidden>Cerrar y empezar nueva tanda</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

@@ -1,0 +1,76 @@
+# Despliegue completo en un servidor: web, proceso de envío, base de datos,
+# HTTPS automático (Caddy) y copias de seguridad diarias.
+#   1. Copiar .env.example a .env y rellenarlo.
+#   2. docker compose up -d
+#   3. docker compose exec web python -m agweb.manage crear-admin --email ... --nombre "..."
+
+services:
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: agweb
+      POSTGRES_USER: agweb
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Falta POSTGRES_PASSWORD en .env}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agweb"]
+      interval: 10s
+      retries: 5
+
+  web:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      AGW_DATABASE_URL: postgresql+psycopg://agweb:${POSTGRES_PASSWORD}@db/agweb
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/salud')"]
+      interval: 30s
+
+  worker:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      AGW_DATABASE_URL: postgresql+psycopg://agweb:${POSTGRES_PASSWORD}@db/agweb
+    command: ["python", "-m", "agweb.worker"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      AGW_HOSTNAME: ${AGW_HOSTNAME:?Falta AGW_HOSTNAME en .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on:
+      - web
+
+  backup:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - ./copias:/copias
+    # Copia diaria comprimida; se conservan 30 días. Para tenerla fuera del
+    # servidor, sincronizar ./copias con un almacenamiento externo.
+    entrypoint: ["/bin/sh", "-c", "while true; do pg_dump -h db -U agweb agweb | gzip > /copias/agweb-$$(date +%Y%m%d-%H%M).sql.gz && find /copias -name 'agweb-*.sql.gz' -mtime +30 -delete; sleep 86400; done"]
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  dbdata:
+  caddydata:
